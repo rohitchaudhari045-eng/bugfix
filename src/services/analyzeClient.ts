@@ -32,6 +32,7 @@ interface ApiFindingPayload {
   ruleId: string
   category: AnalysisFinding['category']
   severity: AnalysisFinding['severity']
+  confidence?: AnalysisFinding['confidence']
   title: string
   line: number
   column: number | null
@@ -44,15 +45,115 @@ interface ApiFindingPayload {
 interface ApiAnalyzePayload {
   language: SupportedLanguageId
   status: 'completed' | 'unsupported'
-  statusMessage: string
-  analyzedLines: number
-  analyzedAt: string
+  statusMessage?: string
+  analyzedLines?: number
+  analyzedAt?: string
   counts: AnalysisReport['counts']
   findings: ApiFindingPayload[]
 }
 
+const VALID_LANGUAGES = new Set<string>(['python', 'javascript', 'java', 'cpp'])
+const VALID_CATEGORIES = new Set<string>(['bugs', 'security', 'quality', 'suggestions'])
+const VALID_SEVERITIES = new Set<string>(['critical', 'high', 'medium', 'low', 'info'])
+const VALID_CONFIDENCES = new Set<string>(['high', 'medium', 'low'])
+const VALID_SOURCES = new Set<string>(['static', 'ai'])
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isNonNegativeInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
+function isPositiveInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1
+}
+
+function isValidCounts(value: unknown): value is AnalysisReport['counts'] {
+  if (!isRecord(value)) {
+    return false
+  }
+  return (
+    isNonNegativeInt(value.bugs) &&
+    isNonNegativeInt(value.security) &&
+    isNonNegativeInt(value.quality) &&
+    isNonNegativeInt(value.suggestions)
+  )
+}
+
+function isValidApiFinding(value: unknown): value is ApiFindingPayload {
+  if (!isRecord(value)) {
+    return false
+  }
+  if (
+    !isNonEmptyString(value.id) ||
+    !isNonEmptyString(value.ruleId) ||
+    !isNonEmptyString(value.title) ||
+    !isNonEmptyString(value.snippet) ||
+    !isNonEmptyString(value.explanation) ||
+    !isNonEmptyString(value.suggestedFix)
+  ) {
+    return false
+  }
+  if (typeof value.category !== 'string' || !VALID_CATEGORIES.has(value.category)) {
+    return false
+  }
+  if (typeof value.severity !== 'string' || !VALID_SEVERITIES.has(value.severity)) {
+    return false
+  }
+  if (
+    value.confidence !== undefined &&
+    (typeof value.confidence !== 'string' || !VALID_CONFIDENCES.has(value.confidence))
+  ) {
+    return false
+  }
+  if (!isPositiveInt(value.line)) {
+    return false
+  }
+  if (value.column !== null && !isPositiveInt(value.column)) {
+    return false
+  }
+  if (typeof value.source !== 'string' || !VALID_SOURCES.has(value.source)) {
+    return false
+  }
+  return true
+}
+
+function isValidApiAnalyzePayload(value: unknown): value is ApiAnalyzePayload {
+  if (!isRecord(value)) {
+    return false
+  }
+  if (typeof value.language !== 'string' || !VALID_LANGUAGES.has(value.language)) {
+    return false
+  }
+  if (value.status !== 'completed' && value.status !== 'unsupported') {
+    return false
+  }
+  if (value.statusMessage !== undefined && !isNonEmptyString(value.statusMessage)) {
+    return false
+  }
+  if (value.analyzedAt !== undefined && !isNonEmptyString(value.analyzedAt)) {
+    return false
+  }
+  if (value.analyzedLines !== undefined && !isNonNegativeInt(value.analyzedLines)) {
+    return false
+  }
+  if (!isValidCounts(value.counts)) {
+    return false
+  }
+  if (!Array.isArray(value.findings) || !value.findings.every(isValidApiFinding)) {
+    return false
+  }
+  return true
+}
+
 const DEFAULT_HEALTH_TIMEOUT_MS = 2_000
-const DEFAULT_ANALYZE_TIMEOUT_MS = 15_000
+const DEFAULT_ANALYZE_TIMEOUT_MS = 21_000
 const HEALTH_CACHE_TTL_MS = 30_000
 
 let cachedHealth: { status: BackendHealthStatus; fetchedAt: number } | null =
@@ -252,14 +353,22 @@ export async function requestRemoteAnalysis(
       return mapFailureStatus(response.status)
     }
 
-    const payload = (await response.json()) as Partial<ApiAnalyzePayload>
-    if (
-      !payload ||
-      !payload.language ||
-      !payload.status ||
-      !Array.isArray(payload.findings) ||
-      !payload.counts
-    ) {
+    let rawPayload: unknown
+    try {
+      rawPayload = await response.json()
+    } catch (jsonError) {
+      if (jsonError instanceof Error && jsonError.name === 'AbortError') {
+        throw jsonError
+      }
+      return {
+        ok: false,
+        reason: 'invalid_response',
+        statusCode: response.status,
+        message: 'Received malformed JSON from the analysis endpoint.',
+      }
+    }
+
+    if (!isValidApiAnalyzePayload(rawPayload)) {
       return {
         ok: false,
         reason: 'invalid_response',
@@ -268,11 +377,13 @@ export async function requestRemoteAnalysis(
       }
     }
 
-    const findings: AnalysisFinding[] = payload.findings.map((item) => ({
+    const findings: AnalysisFinding[] = rawPayload.findings.map((item) => ({
       id: item.id,
       ruleId: item.ruleId,
       category: item.category,
       severity: item.severity,
+      confidence:
+        item.confidence ?? (item.source === 'ai' ? 'medium' : undefined),
       title: item.title,
       line: item.line,
       column: item.column ?? undefined,
@@ -285,13 +396,13 @@ export async function requestRemoteAnalysis(
     return {
       ok: true,
       report: {
-        language: payload.language,
-        status: payload.status,
-        statusMessage: payload.statusMessage ?? 'Analysis completed.',
-        analyzedLines: payload.analyzedLines ?? 0,
-        analyzedAt: payload.analyzedAt ?? new Date().toISOString(),
+        language: rawPayload.language,
+        status: rawPayload.status,
+        statusMessage: rawPayload.statusMessage ?? 'Analysis completed.',
+        analyzedLines: rawPayload.analyzedLines ?? 0,
+        analyzedAt: rawPayload.analyzedAt ?? new Date().toISOString(),
         findings,
-        counts: payload.counts,
+        counts: rawPayload.counts,
       },
     }
   } catch (error) {

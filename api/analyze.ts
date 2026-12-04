@@ -10,6 +10,7 @@ import {
 import {
   ProviderInvalidOutputError,
   ProviderRateLimitError,
+  ProviderUnavailableError,
 } from './_lib/providers/geminiProvider.ts'
 import type { AIAnalysisProvider } from './_lib/providers/types.ts'
 import {
@@ -249,6 +250,15 @@ export function createAnalyzeHandler(deps: AnalyzeHandlerDeps = {}) {
     if (error instanceof ProviderInvalidOutputError) {
       sendJson(res, 502, {
         error: 'Bad Gateway',
+        message: error.message,
+        requestId,
+      })
+      return
+    }
+
+    if (error instanceof ProviderUnavailableError) {
+      sendJson(res, 503, {
+        error: 'Service Unavailable',
         message: error.message,
         requestId,
       })

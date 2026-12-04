@@ -16,6 +16,8 @@ export const FINDING_SEVERITIES = [
   'info',
 ] as const
 
+export const FINDING_CONFIDENCES = ['high', 'medium', 'low'] as const
+
 export const ANALYSIS_SOURCES = ['static', 'ai'] as const
 
 export const normalizedFindingSchema = z.object({
@@ -23,6 +25,7 @@ export const normalizedFindingSchema = z.object({
   ruleId: z.string().min(1),
   category: z.enum(FINDING_CATEGORIES),
   severity: z.enum(FINDING_SEVERITIES),
+  confidence: z.enum(FINDING_CONFIDENCES).optional(),
   title: z.string().min(1).max(140),
   line: z.number().int().min(1),
   column: z.number().int().min(1).nullable(),

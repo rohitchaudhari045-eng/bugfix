@@ -176,10 +176,11 @@ describe('POST /api/analyze', () => {
 })
 
 describe('Frontend analyzeClient graceful degradation', () => {
-  it('handles 501, 503, and 429 responses without throwing', async () => {
+  it('handles 501, 503, 504, and 429 responses without throwing', async () => {
     for (const [status, expectedReason] of [
       [501, 'not_implemented'],
       [503, 'unconfigured'],
+      [504, 'timeout'],
       [429, 'rate_limited'],
     ] as const) {
       const mockFetch = async () =>
@@ -195,6 +196,188 @@ describe('Frontend analyzeClient graceful degradation', () => {
         assert.equal(outcome.reason, expectedReason)
         assert.equal(outcome.statusCode, status)
       }
+    }
+  })
+
+  it('validates valid /api/analyze responses and preserves AI confidence fallback', async () => {
+    const validPayload = {
+      language: 'python',
+      status: 'completed',
+      statusMessage: 'Done',
+      analyzedLines: 2,
+      analyzedAt: '2026-12-04T00:00:00.000Z',
+      counts: { bugs: 1, security: 0, quality: 0, suggestions: 0 },
+      findings: [
+        {
+          id: 'ai-1',
+          ruleId: 'ai-null',
+          category: 'bugs',
+          severity: 'high',
+          title: 'Possible bug',
+          line: 1,
+          column: null,
+          snippet: 'x = 1',
+          explanation: 'Details',
+          suggestedFix: 'Fix it',
+          source: 'ai',
+        },
+      ],
+    }
+
+    const outcome = await requestRemoteAnalysis(
+      { language: 'python', code: 'x = 1' },
+      {
+        fetchImpl: (async () =>
+          new Response(JSON.stringify(validPayload), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })) as typeof fetch,
+      },
+    )
+
+    assert.equal(outcome.ok, true)
+    if (outcome.ok) {
+      assert.equal(outcome.report.findings.length, 1)
+      assert.equal(outcome.report.findings[0].confidence, 'medium')
+    }
+  })
+
+  it('rejects malformed JSON and invalid /api/analyze payloads as invalid_response', async () => {
+    const malformedOutcome = await requestRemoteAnalysis(
+      { language: 'python', code: 'x = 1' },
+      {
+        fetchImpl: (async () =>
+          new Response('{not-valid-json', {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })) as typeof fetch,
+      },
+    )
+    assert.equal(malformedOutcome.ok, false)
+    if (!malformedOutcome.ok) {
+      assert.equal(malformedOutcome.reason, 'invalid_response')
+    }
+
+    const baseFinding = {
+      id: 'f1',
+      ruleId: 'r1',
+      category: 'bugs',
+      severity: 'high',
+      confidence: 'high',
+      title: 'Title',
+      line: 1,
+      column: 1,
+      snippet: 'x = 1',
+      explanation: 'Exp',
+      suggestedFix: 'Fix',
+      source: 'ai',
+    }
+
+    const basePayload = {
+      language: 'python',
+      status: 'completed',
+      analyzedLines: 1,
+      counts: { bugs: 1, security: 0, quality: 0, suggestions: 0 },
+      findings: [baseFinding],
+    }
+
+    const invalidPayloads: unknown[] = [
+      { ...basePayload, findings: [{ ...baseFinding, category: 'unknown' }] },
+      { ...basePayload, findings: [{ ...baseFinding, severity: 'blocker' }] },
+      { ...basePayload, findings: [{ ...baseFinding, source: 'llm' }] },
+      { ...basePayload, findings: [{ ...baseFinding, confidence: 'certain' }] },
+      { ...basePayload, findings: [{ ...baseFinding, title: '' }] },
+      { ...basePayload, findings: [{ ...baseFinding, suggestedFix: '   ' }] },
+      { ...basePayload, findings: [{ ...baseFinding, line: 0 }] },
+      { ...basePayload, findings: [{ ...baseFinding, column: 0 }] },
+      { ...basePayload, counts: { bugs: -1, security: 0, quality: 0, suggestions: 0 } },
+      { ...basePayload, counts: { bugs: 1, security: 0, quality: 0 } },
+      { ...basePayload, analyzedLines: -1 },
+      { ...basePayload, statusMessage: '' },
+      { ...basePayload, statusMessage: '   ' },
+      { ...basePayload, statusMessage: 123 },
+      { ...basePayload, analyzedAt: '' },
+      { ...basePayload, analyzedAt: '   ' },
+      { ...basePayload, analyzedAt: 456 },
+    ]
+
+    for (const payload of invalidPayloads) {
+      const outcome = await requestRemoteAnalysis(
+        { language: 'python', code: 'x = 1' },
+        {
+          fetchImpl: (async () =>
+            new Response(JSON.stringify(payload), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            })) as typeof fetch,
+        },
+      )
+      assert.equal(outcome.ok, false)
+      if (!outcome.ok) {
+        assert.equal(outcome.reason, 'invalid_response')
+      }
+    }
+  })
+
+  it('accepts missing statusMessage and analyzedAt using fallbacks and accepts valid non-empty values', async () => {
+    const minimalPayload = {
+      language: 'python',
+      status: 'completed',
+      counts: { bugs: 0, security: 0, quality: 0, suggestions: 0 },
+      findings: [],
+    }
+
+    const minimalOutcome = await requestRemoteAnalysis(
+      { language: 'python', code: 'x = 1' },
+      {
+        fetchImpl: (async () =>
+          new Response(JSON.stringify(minimalPayload), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })) as typeof fetch,
+      },
+    )
+    assert.equal(minimalOutcome.ok, true)
+    if (minimalOutcome.ok) {
+      assert.equal(minimalOutcome.report.statusMessage, 'Analysis completed.')
+      assert.ok(minimalOutcome.report.analyzedAt.length > 0)
+    }
+
+    const explicitPayload = {
+      ...minimalPayload,
+      statusMessage: 'Custom completion message',
+      analyzedAt: '2026-12-04T12:00:00.000Z',
+    }
+
+    const explicitOutcome = await requestRemoteAnalysis(
+      { language: 'python', code: 'x = 1' },
+      {
+        fetchImpl: (async () =>
+          new Response(JSON.stringify(explicitPayload), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })) as typeof fetch,
+      },
+    )
+    assert.equal(explicitOutcome.ok, true)
+    if (explicitOutcome.ok) {
+      assert.equal(explicitOutcome.report.statusMessage, 'Custom completion message')
+      assert.equal(explicitOutcome.report.analyzedAt, '2026-12-04T12:00:00.000Z')
+    }
+  })
+
+  it('classifies network failures in requestRemoteAnalysis as unavailable', async () => {
+    const failingFetch = async () => {
+      throw new Error('ECONNREFUSED')
+    }
+
+    const outcome = await requestRemoteAnalysis(
+      { language: 'python', code: 'x = 1' },
+      { fetchImpl: failingFetch as typeof fetch },
+    )
+    assert.equal(outcome.ok, false)
+    if (!outcome.ok) {
+      assert.equal(outcome.reason, 'unavailable')
     }
   })
 
