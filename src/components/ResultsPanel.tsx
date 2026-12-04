@@ -22,7 +22,7 @@ interface ResultsPanelProps {
   isStale: boolean
   isAiPending?: boolean
   aiNotice?: string | null
-  onJumpToLine?: (line: number) => void
+  onJumpToLine?: (line: number, column?: number) => void
 }
 
 const CATEGORY_ICONS: Record<ResultCategoryId, typeof Bug> = {
@@ -54,6 +54,7 @@ export function ResultsPanel({
 
   const isUnsupported =
     !supportsLocalAnalysis || report?.status === 'unsupported'
+  const isError = report?.status === 'error'
   const totalFindings = report?.findings.length ?? 0
 
   const headerBadgeText = (() => {
@@ -62,6 +63,9 @@ export function ResultsPanel({
     }
     if (report.status === 'unsupported') {
       return 'Unsupported'
+    }
+    if (report.status === 'error') {
+      return 'Limit Exceeded'
     }
     if (isStale) {
       return 'Outdated'
@@ -87,7 +91,7 @@ export function ResultsPanel({
         </div>
         <span
           className={`badge ${
-            isUnsupported || isStale
+            isUnsupported || isError || isStale
               ? 'badge-warning'
               : report && totalFindings === 0
                 ? 'badge-success'
@@ -106,6 +110,11 @@ export function ResultsPanel({
             not yet supported. Local rule-based checks are currently available
             for <strong>Python</strong> and <strong>JavaScript</strong>.
           </div>
+        </div>
+      ) : isError && report ? (
+        <div className="notice-banner is-warning" role="alert">
+          <AlertTriangle size={16} className="notice-banner-icon" />
+          <div>{report.statusMessage}</div>
         </div>
       ) : report ? (
         <div
@@ -233,12 +242,19 @@ export function ResultsPanel({
                           >
                             {finding.source === 'ai' ? 'AI' : 'Static'}
                           </span>
+                          {finding.confidence && (
+                            <span className="confidence-badge">
+                              {finding.confidence} conf.
+                            </span>
+                          )}
                           <span className="finding-title">{finding.title}</span>
                         </div>
                         <button
                           type="button"
                           className="line-jump-btn"
-                          onClick={() => onJumpToLine?.(finding.line)}
+                          onClick={() =>
+                            onJumpToLine?.(finding.line, finding.column)
+                          }
                           title={`Jump to line ${finding.line}`}
                         >
                           Line {finding.line}

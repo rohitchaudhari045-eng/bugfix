@@ -37,8 +37,12 @@ Configure these **server-side** environment variables in Vercel Project Settings
 | `AI_PROVIDER` | Recommended | `none` | Set to `none` for static-only mode, or `gemini` to enable Gemini. |
 | `GEMINI_API_KEY` | Only if `AI_PROVIDER=gemini` | — | Server-only secret. Never expose in client code or logs. |
 | `GEMINI_MODEL` | Optional | `gemini-2.5-flash` | Override Gemini model ID if needed. |
-| `RATE_LIMIT_MAX_REQUESTS` | Optional | `20` | Max requests per IP per window (per warm instance). |
+| `RATE_LIMIT_MAX_REQUESTS` | Optional | `20` | Max requests per client per window. |
 | `RATE_LIMIT_WINDOW_MS` | Optional | `60000` | Sliding-window duration in milliseconds. |
+| `UPSTASH_REDIS_REST_URL` | Optional (Prod recommended) | — | HTTPS Upstash Redis REST endpoint for distributed rate limiting. |
+| `UPSTASH_REDIS_REST_TOKEN` | Optional (Prod recommended) | — | Server-only Upstash Redis REST bearer token. |
+| `RATE_LIMIT_SALT` | Optional | Ephemeral | Server-only salt for SHA-256 IP key hashing. |
+| `RATE_LIMIT_FAIL_MODE` | Optional | `open` | `'open'` falls back to in-memory limiter; `'closed'` returns `503` on store outage. |
 
 ---
 
@@ -95,7 +99,7 @@ npm audit
 
 ## 7. Known Production Limitations
 
-- **In-Memory Rate Limiting:** `api/_lib/rateLimit.ts` enforces limits per warm serverless instance, not globally across scaled/cold-started instances. Add a distributed store (e.g., Upstash Redis / Vercel KV) for strict global rate limiting.
+- **Distributed Rate Limiting:** Configure `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Vercel for shared cross-instance rate limiting; without them, `api/_lib/rateLimit.ts` operates in per-warm-instance `in-memory` mode.
 - **Dependency Advisories:** `npm audit` currently reports 6 vulnerabilities (`3 high`, `3 moderate`, `0 critical`) in `@vercel/node@36.0.0` transitive dependencies (`undici`, `@fastify/busboy`, `glob`, `minimatch`, `tar`). See [`SECURITY.md`](../SECURITY.md).
 - **Local-Only History:** Analysis History is stored in browser IndexedDB (not synced across devices) and is cleared if site data is cleared.
 - **Language Scope:** Java and C++ analysis remain intentionally unsupported.

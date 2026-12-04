@@ -1,5 +1,6 @@
 import type {
   AnalysisFinding,
+  FindingConfidence,
   FindingSeverity,
   ResultCategoryId,
 } from '../types/codeguard.ts'
@@ -8,8 +9,10 @@ export interface RuleMatchInput {
   ruleId: string
   category: ResultCategoryId
   severity: FindingSeverity
+  confidence?: FindingConfidence
   title: string
   line: number
+  column?: number
   rawLine: string
   explanation: string
   suggestion: string
@@ -25,14 +28,23 @@ export function formatSnippet(rawLine: string): string {
   return `${trimmed.slice(0, MAX_SNIPPET_LENGTH - 3)}...`
 }
 
+export function columnFromMatch(match: RegExpExecArray | null): number | undefined {
+  if (!match || typeof match.index !== 'number') {
+    return undefined
+  }
+  return match.index + 1
+}
+
 export function createFinding(input: RuleMatchInput): AnalysisFinding {
   return {
     id: `${input.ruleId}-L${input.line}`,
     ruleId: input.ruleId,
     category: input.category,
     severity: input.severity,
+    confidence: input.confidence ?? 'high',
     title: input.title,
     line: input.line,
+    column: input.column,
     snippet: formatSnippet(input.rawLine),
     explanation: input.explanation,
     suggestion: input.suggestion,

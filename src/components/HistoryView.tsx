@@ -493,6 +493,11 @@ export function HistoryView({ onOpenAnalyzer }: HistoryViewProps) {
                                 >
                                   {finding.source === 'ai' ? 'AI' : 'Static'}
                                 </span>
+                                {finding.confidence && (
+                                  <span className="confidence-badge">
+                                    {finding.confidence} conf.
+                                  </span>
+                                )}
                                 <span className="finding-title">
                                   {finding.title}
                                 </span>

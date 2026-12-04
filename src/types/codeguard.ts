@@ -6,6 +6,8 @@ export type ResultCategoryId = 'bugs' | 'security' | 'quality' | 'suggestions'
 
 export type FindingSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info'
 
+export type FindingConfidence = 'high' | 'medium' | 'low'
+
 export interface LanguageOption {
   id: SupportedLanguageId
   label: string
@@ -41,7 +43,7 @@ export interface AnalysisHistoryRecord {
   id: string
   timestamp: string
   language: SupportedLanguageId
-  status: 'completed' | 'unsupported'
+  status: 'completed' | 'unsupported' | 'error'
   statusMessage: string
   analyzedLines: number
   source: HistoryAnalysisSource
@@ -55,6 +57,7 @@ export interface AnalysisFinding {
   ruleId: string
   category: ResultCategoryId
   severity: FindingSeverity
+  confidence?: FindingConfidence
   title: string
   line: number
   column?: number
@@ -66,7 +69,7 @@ export interface AnalysisFinding {
 
 export interface AnalysisReport {
   language: SupportedLanguageId
-  status: 'completed' | 'unsupported'
+  status: 'completed' | 'unsupported' | 'error'
   statusMessage: string
   analyzedLines: number
   analyzedAt: string

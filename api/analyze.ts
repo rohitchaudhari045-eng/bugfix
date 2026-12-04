@@ -19,6 +19,7 @@ import {
 import {
   defaultRateLimiter,
   getClientKey,
+  RateLimitUnavailableError,
   type RateLimitResult,
 } from './_lib/rateLimit.ts'
 import {
@@ -32,7 +33,9 @@ const PROVIDER_TIMEOUT_MS = 15_000
 export interface AnalyzeHandlerDeps {
   resolveProvider?: () => AIAnalysisProvider | null
   timeoutMs?: number
-  checkRateLimit?: (clientKey: string) => RateLimitResult
+  checkRateLimit?: (
+    clientKey: string,
+  ) => RateLimitResult | Promise<RateLimitResult>
 }
 
 /**
@@ -74,10 +77,30 @@ export function createAnalyzeHandler(deps: AnalyzeHandlerDeps = {}) {
       return
     }
 
-    const rateLimit = rateLimitCheck(getClientKey(req))
+    let rateLimit: RateLimitResult
+    try {
+      rateLimit = await rateLimitCheck(getClientKey(req))
+    } catch (error) {
+      if (error instanceof RateLimitUnavailableError) {
+        sendJson(res, 503, {
+          error: 'Service Unavailable',
+          message: error.message,
+        })
+        return
+      }
+      sendJson(res, 503, {
+        error: 'Service Unavailable',
+        message: 'Rate limiting service is temporarily unavailable.',
+      })
+      return
+    }
+
     res.setHeader('X-RateLimit-Limit', String(rateLimit.limit))
     res.setHeader('X-RateLimit-Remaining', String(rateLimit.remaining))
     res.setHeader('X-RateLimit-Reset', String(rateLimit.resetEpochSeconds))
+    if (rateLimit.mode) {
+      res.setHeader('X-RateLimit-Mode', rateLimit.mode)
+    }
 
     if (!rateLimit.allowed) {
       res.setHeader('Retry-After', String(rateLimit.retryAfterSeconds))

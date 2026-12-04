@@ -12,7 +12,6 @@
   "dependencies": {
     "@google/genai": "^3.7.0",
     "@monaco-editor/react": "^4.7.0",
-    "@vercel/node": "^36.0.0",
     "lucide-react": "^1.87.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -33,12 +32,6 @@
     "vite": "^8.4.0"
   },
   "overrides": {
-    "dompurify": "^3.5.1",
-    "@vercel/static-config": {
-      "ajv": "^8.20.0"
-    },
-    "@vercel/node": {
-      "path-to-regexp": "^6.3.0"
-    }
+    "dompurify": "^3.5.1"
   }
 }

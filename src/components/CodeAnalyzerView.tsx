@@ -76,13 +76,13 @@ export function CodeAnalyzerView({
     editorRef.current = editor
   }
 
-  const handleJumpToLine = (line: number) => {
+  const handleJumpToLine = (line: number, column = 1) => {
     const editor = editorRef.current
     if (!editor) {
       return
     }
     editor.revealLineInCenter(line)
-    editor.setPosition({ lineNumber: line, column: 1 })
+    editor.setPosition({ lineNumber: line, column })
     editor.focus()
   }
 

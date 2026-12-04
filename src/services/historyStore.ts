@@ -103,7 +103,7 @@ export function createHistoryRecordFromReport(
 
 const VALID_LANGUAGES = new Set(['python', 'javascript', 'java', 'cpp'])
 const VALID_SOURCES = new Set(['static', 'ai', 'hybrid'])
-const VALID_STATUSES = new Set(['completed', 'unsupported'])
+const VALID_STATUSES = new Set(['completed', 'unsupported', 'error'])
 
 export function isValidHistoryRecord(
   value: unknown,

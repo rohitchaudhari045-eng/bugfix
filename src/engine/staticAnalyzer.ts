@@ -8,6 +8,8 @@ import type {
 import { analyzeJavaScriptLines } from './jsRules.ts'
 import { analyzePythonLines } from './pythonRules.ts'
 
+export const MAX_LOCAL_ANALYSIS_CHARS = 50_000
+
 const SEVERITY_RANK: Record<FindingSeverity, number> = {
   critical: 0,
   high: 1,
@@ -53,13 +55,26 @@ export function analyzeCodeLocally(
   language: SupportedLanguageId,
   code: string,
 ): AnalysisReport {
-  const normalizedLines = code.replace(/\r\n/g, '\n').split('\n')
-  const analyzedLines = code.trim().length === 0 ? 0 : normalizedLines.length
   const analyzedAt = new Date().toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
   })
+
+  if (code.length > MAX_LOCAL_ANALYSIS_CHARS) {
+    return {
+      language,
+      status: 'error',
+      statusMessage: `Source code exceeds the ${MAX_LOCAL_ANALYSIS_CHARS.toLocaleString()} character local analysis limit (${code.length.toLocaleString()} characters).`,
+      analyzedLines: 0,
+      analyzedAt,
+      findings: [],
+      counts: emptyCounts(),
+    }
+  }
+
+  const normalizedLines = code.replace(/\r\n/g, '\n').split('\n')
+  const analyzedLines = code.trim().length === 0 ? 0 : normalizedLines.length
 
   if (language === 'java' || language === 'cpp') {
     const label = language === 'java' ? 'Java' : 'C++'

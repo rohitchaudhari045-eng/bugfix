@@ -1,6 +1,7 @@
 import type { ServerResponse } from 'node:http'
 import { sendJson, type VercelRequestLike } from './_lib/http.ts'
 import { getAIProviderStatus } from './_lib/providers/registry.ts'
+import { getRateLimitConfigStatus } from './_lib/rateLimit.ts'
 
 /**
  * Vercel serverless endpoint: GET /api/health
@@ -20,6 +21,7 @@ export default async function handler(
   }
 
   const aiStatus = getAIProviderStatus()
+  const rateLimitStatus = getRateLimitConfigStatus()
 
   sendJson(res, 200, {
     status: 'ok',
@@ -29,5 +31,6 @@ export default async function handler(
       provider: aiStatus.provider,
       configured: aiStatus.configured,
     },
+    rateLimit: rateLimitStatus,
   })
 }
