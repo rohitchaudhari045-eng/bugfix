@@ -232,6 +232,7 @@ export async function saveHistoryRecord(
   idbFactory?: IndexedDBFactoryLike,
 ): Promise<void> {
   await withStore('readwrite', idbFactory, (store) => store.put(record))
+  notifyHistoryChanged()
 }
 
 export async function updateHistoryRecordWithReport(
@@ -276,12 +277,72 @@ export async function deleteHistoryRecord(
   idbFactory?: IndexedDBFactoryLike,
 ): Promise<void> {
   await withStore('readwrite', idbFactory, (store) => store.delete(id))
+  notifyHistoryChanged()
 }
 
 export async function clearHistoryRecords(
   idbFactory?: IndexedDBFactoryLike,
 ): Promise<void> {
   await withStore('readwrite', idbFactory, (store) => store.clear())
+  notifyHistoryChanged()
+}
+
+export const HISTORY_UPDATED_EVENT = 'bugfix:history-updated'
+
+function notifyHistoryChanged(): void {
+  const target = globalThis as {
+    dispatchEvent?: (event: unknown) => boolean
+    CustomEvent?: new (type: string) => unknown
+  }
+  if (
+    typeof target.dispatchEvent === 'function' &&
+    typeof target.CustomEvent === 'function'
+  ) {
+    target.dispatchEvent(new target.CustomEvent(HISTORY_UPDATED_EVENT))
+  }
+}
+
+export interface DashboardMetrics {
+  totalAnalyses: number
+  totalFindings: number
+  highSeverityFindings: number
+  lastScanAt: string | null
+  lastLanguage: SupportedLanguageId | null
+}
+
+export function computeDashboardMetrics(
+  records: readonly AnalysisHistoryRecord[],
+): DashboardMetrics {
+  if (records.length === 0) {
+    return {
+      totalAnalyses: 0,
+      totalFindings: 0,
+      highSeverityFindings: 0,
+      lastScanAt: null,
+      lastLanguage: null,
+    }
+  }
+
+  let totalFindings = 0
+  let highSeverityFindings = 0
+  let newestRecord = records[0]
+
+  for (const record of records) {
+    totalFindings += record.findings.length
+    highSeverityFindings +=
+      record.severityCounts.critical + record.severityCounts.high
+    if (record.timestamp.localeCompare(newestRecord.timestamp) > 0) {
+      newestRecord = record
+    }
+  }
+
+  return {
+    totalAnalyses: records.length,
+    totalFindings,
+    highSeverityFindings,
+    lastScanAt: newestRecord.timestamp,
+    lastLanguage: newestRecord.language,
+  }
 }
 
 export interface HistoryFilterOptions {

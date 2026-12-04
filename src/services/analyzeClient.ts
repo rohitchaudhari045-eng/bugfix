@@ -53,6 +53,106 @@ interface ApiAnalyzePayload {
 
 const DEFAULT_HEALTH_TIMEOUT_MS = 2_000
 const DEFAULT_ANALYZE_TIMEOUT_MS = 15_000
+const HEALTH_CACHE_TTL_MS = 30_000
+
+let cachedHealth: { status: BackendHealthStatus; fetchedAt: number } | null =
+  null
+let inFlightHealth: Promise<BackendHealthStatus> | null = null
+
+export interface EngineStatusPresentation {
+  apiBadgeLabel: string
+  apiBadgeTone: 'accent' | 'success' | 'warning'
+  apiDetail: string
+  aiBadgeLabel: string
+  aiBadgeTone: 'accent' | 'success' | 'warning'
+  aiDetail: string
+}
+
+export function describeBackendHealth(
+  health: BackendHealthStatus | null,
+  isLoading: boolean,
+): EngineStatusPresentation {
+  if (isLoading || health === null) {
+    return {
+      apiBadgeLabel: 'Checking…',
+      apiBadgeTone: 'accent',
+      apiDetail: 'Checking GET /api/health availability',
+      aiBadgeLabel: 'Checking…',
+      aiBadgeTone: 'accent',
+      aiDetail: 'Waiting for backend health response',
+    }
+  }
+
+  if (!health.reachable) {
+    return {
+      apiBadgeLabel: 'Offline / Local Only',
+      apiBadgeTone: 'warning',
+      apiDetail:
+        'Backend /api/health is unreachable; local static analysis remains active.',
+      aiBadgeLabel: 'Unavailable',
+      aiBadgeTone: 'warning',
+      aiDetail: 'AI analysis requires a reachable backend API.',
+    }
+  }
+
+  if (!health.aiConfigured) {
+    return {
+      apiBadgeLabel: 'Reachable',
+      apiBadgeTone: 'success',
+      apiDetail: 'GET /api/health responded 200 OK',
+      aiBadgeLabel: 'Not Configured',
+      aiBadgeTone: 'warning',
+      aiDetail: `Provider (${health.provider}) is not enabled on the server.`,
+    }
+  }
+
+  return {
+    apiBadgeLabel: 'Reachable',
+    apiBadgeTone: 'success',
+    apiDetail: 'GET /api/health responded 200 OK',
+    aiBadgeLabel: 'Configured',
+    aiBadgeTone: 'accent',
+    aiDetail: `Active server provider: ${health.provider}`,
+  }
+}
+
+export function resetBackendHealthCache(): void {
+  cachedHealth = null
+  inFlightHealth = null
+}
+
+export async function getCachedBackendHealth(options?: {
+  forceRefresh?: boolean
+  fetchImpl?: typeof fetch
+  timeoutMs?: number
+}): Promise<BackendHealthStatus> {
+  const forceRefresh = options?.forceRefresh ?? false
+  const now = Date.now()
+
+  if (
+    !forceRefresh &&
+    cachedHealth &&
+    now - cachedHealth.fetchedAt < HEALTH_CACHE_TTL_MS
+  ) {
+    return cachedHealth.status
+  }
+
+  if (!forceRefresh && inFlightHealth) {
+    return inFlightHealth
+  }
+
+  const promise = checkBackendHealth(
+    options?.fetchImpl,
+    options?.timeoutMs,
+  ).then((status) => {
+    cachedHealth = { status, fetchedAt: Date.now() }
+    inFlightHealth = null
+    return status
+  })
+
+  inFlightHealth = promise
+  return promise
+}
 
 export async function checkBackendHealth(
   fetchImpl: typeof fetch = fetch,

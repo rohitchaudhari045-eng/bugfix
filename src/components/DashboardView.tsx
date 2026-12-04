@@ -1,46 +1,190 @@
+import { useCallback, useEffect, useState } from 'react'
 import {
+  Activity,
+  AlertTriangle,
   ArrowRight,
   Bug,
   Code2,
-  Gauge,
-  Lightbulb,
+  History,
+  RefreshCw,
   ShieldAlert,
 } from 'lucide-react'
 import { RESULT_CATEGORIES, SUPPORTED_LANGUAGES } from '../constants/languages'
+import {
+  computeDashboardMetrics,
+  HISTORY_UPDATED_EVENT,
+  listHistoryRecords,
+  type DashboardMetrics,
+} from '../services/historyStore'
 import type { SupportedLanguageId } from '../types/codeguard'
 
 interface DashboardViewProps {
   onOpenAnalyzer: (language?: SupportedLanguageId) => void
 }
 
-const STAT_CARDS = [
-  {
-    label: 'Bugs Detected',
-    value: '—',
-    note: 'Run a scan in Code Analyzer',
-    icon: Bug,
-  },
-  {
-    label: 'Security Risks',
-    value: '—',
-    note: 'Run a scan in Code Analyzer',
-    icon: ShieldAlert,
-  },
-  {
-    label: 'Code Quality',
-    value: '—',
-    note: 'Run a scan in Code Analyzer',
-    icon: Gauge,
-  },
-  {
-    label: 'Suggestions',
-    value: '—',
-    note: 'Run a scan in Code Analyzer',
-    icon: Lightbulb,
-  },
-] as const
+function getLanguageLabel(id: SupportedLanguageId | null): string {
+  if (!id) {
+    return 'Unknown'
+  }
+  return SUPPORTED_LANGUAGES.find((lang) => lang.id === id)?.label ?? id
+}
+
+function formatRecentTimestamp(iso: string | null): string {
+  if (!iso) {
+    return 'None'
+  }
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) {
+    return 'None'
+  }
+  return date.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
 
 export function DashboardView({ onOpenAnalyzer }: DashboardViewProps) {
+  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [storageError, setStorageError] = useState<string | null>(null)
+
+  const refreshMetrics = useCallback(() => {
+    setIsLoading(true)
+    setStorageError(null)
+    listHistoryRecords()
+      .then((records) => {
+        setMetrics(computeDashboardMetrics(records))
+      })
+      .catch((error: unknown) => {
+        setStorageError(
+          error instanceof Error
+            ? error.message
+            : 'Unable to read local analysis history.',
+        )
+      })
+      .finally(() => {
+        setIsLoading(false)
+      })
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    listHistoryRecords()
+      .then((records) => {
+        if (active) {
+          setMetrics(computeDashboardMetrics(records))
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setStorageError(
+            error instanceof Error
+              ? error.message
+              : 'Unable to read local analysis history.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setIsLoading(false)
+        }
+      })
+
+    const handleHistoryChange = () => {
+      listHistoryRecords()
+        .then((records) => {
+          if (active) {
+            setMetrics(computeDashboardMetrics(records))
+            setStorageError(null)
+          }
+        })
+        .catch(() => {})
+    }
+
+    window.addEventListener(HISTORY_UPDATED_EVENT, handleHistoryChange)
+    return () => {
+      active = false
+      window.removeEventListener(HISTORY_UPDATED_EVENT, handleHistoryChange)
+    }
+  }, [])
+
+  const totalAnalysesValue = isLoading
+    ? '…'
+    : storageError || !metrics
+      ? '—'
+      : String(metrics.totalAnalyses)
+
+  const totalFindingsValue = isLoading
+    ? '…'
+    : storageError || !metrics
+      ? '—'
+      : String(metrics.totalFindings)
+
+  const highSeverityValue = isLoading
+    ? '…'
+    : storageError || !metrics
+      ? '—'
+      : String(metrics.highSeverityFindings)
+
+  const recentActivityValue = isLoading
+    ? '…'
+    : storageError || !metrics
+      ? '—'
+      : formatRecentTimestamp(metrics.lastScanAt)
+
+  const recentActivityNote = isLoading
+    ? 'Reading local history'
+    : storageError
+      ? 'History unavailable'
+      : metrics && metrics.lastScanAt
+        ? `Latest: ${getLanguageLabel(metrics.lastLanguage)}`
+        : 'No scans recorded yet'
+
+  const statCards = [
+    {
+      label: 'Total Analyses',
+      value: totalAnalysesValue,
+      note: isLoading
+        ? 'Reading local history'
+        : storageError
+          ? 'History unavailable'
+          : metrics?.totalAnalyses === 0
+            ? 'Run a scan in Code Analyzer'
+            : 'Saved in browser IndexedDB',
+      icon: History,
+    },
+    {
+      label: 'Total Findings',
+      value: totalFindingsValue,
+      note: isLoading
+        ? 'Reading local history'
+        : storageError
+          ? 'History unavailable'
+          : metrics?.totalFindings === 0
+            ? 'Zero issues recorded'
+            : 'Across all saved scans',
+      icon: Bug,
+    },
+    {
+      label: 'High Severity',
+      value: highSeverityValue,
+      note: isLoading
+        ? 'Reading local history'
+        : storageError
+          ? 'History unavailable'
+          : 'Critical & High findings',
+      icon: ShieldAlert,
+    },
+    {
+      label: 'Recent Activity',
+      value: recentActivityValue,
+      note: recentActivityNote,
+      icon: Activity,
+    },
+  ] as const
+
   return (
     <>
       <section className="surface-card dashboard-hero">
@@ -65,8 +209,25 @@ export function DashboardView({ onOpenAnalyzer }: DashboardViewProps) {
         </button>
       </section>
 
+      {storageError && (
+        <div className="notice-banner is-warning history-error-banner" role="alert">
+          <AlertTriangle size={16} className="notice-banner-icon" />
+          <div className="history-error-row">
+            <span>{storageError}</span>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={refreshMetrics}
+            >
+              <RefreshCw size={14} />
+              <span>Retry</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       <section className="metrics-grid" aria-label="Analysis overview">
-        {STAT_CARDS.map(({ label, value, note, icon: Icon }) => (
+        {statCards.map(({ label, value, note, icon: Icon }) => (
           <article key={label} className="surface-card metric-card">
             <div className="metric-top">
               <span>{label}</span>

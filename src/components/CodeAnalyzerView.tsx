@@ -11,7 +11,7 @@ import { SUPPORTED_LANGUAGES } from '../constants/languages'
 import { mergeHybridReport } from '../engine/hybridMerger'
 import { analyzeCodeLocally } from '../engine/staticAnalyzer'
 import {
-  checkBackendHealth,
+  getCachedBackendHealth,
   requestRemoteAnalysis,
   type BackendHealthStatus,
 } from '../services/analyzeClient'
@@ -54,7 +54,7 @@ export function CodeAnalyzerView({
 
   useEffect(() => {
     let active = true
-    void checkBackendHealth().then((status) => {
+    void getCachedBackendHealth().then((status) => {
       if (active) {
         setBackendHealth(status)
       }

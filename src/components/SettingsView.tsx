@@ -1,4 +1,10 @@
-import { ChevronDown } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { ChevronDown, RefreshCw } from 'lucide-react'
+import {
+  describeBackendHealth,
+  getCachedBackendHealth,
+  type BackendHealthStatus,
+} from '../services/analyzeClient'
 import type { AnalyzerPreferences } from '../types/codeguard'
 
 interface SettingsViewProps {
@@ -10,6 +16,40 @@ export function SettingsView({
   preferences,
   onUpdatePreferences,
 }: SettingsViewProps) {
+  const [health, setHealth] = useState<BackendHealthStatus | null>(null)
+  const [isCheckingHealth, setIsCheckingHealth] = useState(true)
+
+  const handleRefreshHealth = useCallback(() => {
+    setIsCheckingHealth(true)
+    void getCachedBackendHealth({ forceRefresh: true })
+      .then((status) => {
+        setHealth(status)
+      })
+      .finally(() => {
+        setIsCheckingHealth(false)
+      })
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    void getCachedBackendHealth()
+      .then((status) => {
+        if (active) {
+          setHealth(status)
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setIsCheckingHealth(false)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const engineStatus = describeBackendHealth(health, isCheckingHealth)
+
   const toggleField = (
     field: 'minimap' | 'wordWrap' | 'lineNumbers',
   ) => {
@@ -132,28 +172,49 @@ export function SettingsView({
       </section>
 
       <section className="surface-card settings-card">
-        <div>
-          <h2 className="info-card-title">Analysis Engine Status</h2>
-          <p className="setting-help">
-            Backend integration details for BugFix.
-          </p>
+        <div className="category-card-header">
+          <div>
+            <h2 className="info-card-title">Analysis Engine Status</h2>
+            <p className="setting-help">
+              Live backend and local static runtime status for BugFix.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleRefreshHealth}
+            disabled={isCheckingHealth}
+          >
+            <RefreshCw size={14} />
+            <span>Refresh</span>
+          </button>
         </div>
 
         <div className="setting-row">
           <div>
-            <div className="setting-label">Connection State</div>
-            <div className="setting-help">
-              No AI analysis endpoint is configured yet
-            </div>
+            <div className="setting-label">Backend API</div>
+            <div className="setting-help">{engineStatus.apiDetail}</div>
           </div>
-          <span className="badge badge-warning">Disconnected</span>
+          <span className={`badge badge-${engineStatus.apiBadgeTone}`}>
+            {engineStatus.apiBadgeLabel}
+          </span>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <div className="setting-label">AI Provider</div>
+            <div className="setting-help">{engineStatus.aiDetail}</div>
+          </div>
+          <span className={`badge badge-${engineStatus.aiBadgeTone}`}>
+            {engineStatus.aiBadgeLabel}
+          </span>
         </div>
 
         <div className="setting-row">
           <div>
             <div className="setting-label">Supported Runtimes</div>
             <div className="setting-help">
-              Python, JavaScript, Java, C++
+              Python, JavaScript (local static); Java, C++ (unsupported)
             </div>
           </div>
           <span className="badge badge-accent">4 Languages</span>
