@@ -40,8 +40,8 @@ export interface ValidationIssue {
 }
 
 export type ParseAnalyzeResult =
-  | { success: true; data: AnalyzeRequest }
-  | { success: false; issues: ValidationIssue[] }
+  | { success: true; data: AnalyzeRequest; issues?: never }
+  | { success: false; issues: ValidationIssue[]; data?: never }
 
 export function parseAnalyzeRequest(payload: unknown): ParseAnalyzeResult {
   const result = analyzeRequestSchema.safeParse(payload)
