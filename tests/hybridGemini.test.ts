@@ -9,6 +9,10 @@ import {
   ProviderInvalidOutputError,
   ProviderRateLimitError,
 } from '../api/_lib/providers/geminiProvider.ts'
+import {
+  getAIProviderStatus,
+  resolveAIProvider,
+} from '../api/_lib/providers/registry.ts'
 import type { AIAnalysisProvider } from '../api/_lib/providers/types.ts'
 import { mergeHybridReport } from '../src/engine/hybridMerger.ts'
 import { analyzeCodeLocally } from '../src/engine/staticAnalyzer.ts'
@@ -389,5 +393,61 @@ describe('mergeHybridReport deduplication & static-first preservation', () => {
     assert.equal(merged.counts.security, 1)
     assert.equal(merged.counts.quality, 1)
     assert.equal(merged.counts.suggestions, 1)
+  })
+})
+
+describe('resolveAIProvider environment detection', () => {
+  it('activates GeminiProvider when AI_PROVIDER=gemini and GEMINI_API_KEY are set, and disables on none or missing key', () => {
+    const prevProvider = process.env.AI_PROVIDER
+    const prevKey = process.env.GEMINI_API_KEY
+    try {
+      process.env.AI_PROVIDER = 'gemini'
+      process.env.GEMINI_API_KEY = 'dummy-test-key'
+      const active = resolveAIProvider()
+      assert.ok(active !== null)
+      assert.equal(active?.name, 'gemini')
+      assert.equal(active?.isConfigured(), true)
+      assert.deepEqual(getAIProviderStatus(), {
+        provider: 'gemini',
+        configured: true,
+        model: process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
+      })
+
+      const prevModel = process.env.GEMINI_MODEL
+      try {
+        process.env.GEMINI_MODEL = 'gemini-custom-override'
+        assert.equal(getAIProviderStatus().model, 'gemini-custom-override')
+      } finally {
+        if (prevModel !== undefined) {
+          process.env.GEMINI_MODEL = prevModel
+        } else {
+          delete process.env.GEMINI_MODEL
+        }
+      }
+
+      process.env.AI_PROVIDER = 'none'
+      assert.equal(resolveAIProvider(), null)
+      assert.equal(getAIProviderStatus().configured, false)
+
+      process.env.AI_PROVIDER = 'gemini'
+      delete process.env.GEMINI_API_KEY
+      assert.equal(resolveAIProvider(), null)
+      assert.deepEqual(getAIProviderStatus(), {
+        provider: 'gemini',
+        configured: false,
+        model: null,
+      })
+    } finally {
+      if (prevProvider !== undefined) {
+        process.env.AI_PROVIDER = prevProvider
+      } else {
+        delete process.env.AI_PROVIDER
+      }
+      if (prevKey !== undefined) {
+        process.env.GEMINI_API_KEY = prevKey
+      } else {
+        delete process.env.GEMINI_API_KEY
+      }
+    }
   })
 })
