@@ -1,17 +1,34 @@
-import { useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import './App.css'
 import { CodeAnalyzerView } from './components/CodeAnalyzerView'
-import { DashboardView } from './components/DashboardView'
-import { HistoryView } from './components/HistoryView'
-import { SettingsView } from './components/SettingsView'
 import { Sidebar } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
 import { SUPPORTED_LANGUAGES } from './constants/languages'
+import {
+  getCachedBackendHealth,
+  type BackendHealthStatus,
+} from './services/analyzeClient'
 import type {
   AnalyzerPreferences,
   NavSection,
   SupportedLanguageId,
 } from './types/codeguard'
+
+const DashboardView = lazy(() =>
+  import('./components/DashboardView').then((m) => ({
+    default: m.DashboardView,
+  })),
+)
+const HistoryView = lazy(() =>
+  import('./components/HistoryView').then((m) => ({
+    default: m.HistoryView,
+  })),
+)
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({
+    default: m.SettingsView,
+  })),
+)
 
 function createInitialCodeMap(): Record<SupportedLanguageId, string> {
   return SUPPORTED_LANGUAGES.reduce(
@@ -41,6 +58,22 @@ export function App() {
   >(createInitialCodeMap)
   const [preferences, setPreferences] =
     useState<AnalyzerPreferences>(DEFAULT_PREFERENCES)
+  const [backendHealth, setBackendHealth] =
+    useState<BackendHealthStatus | null>(null)
+  const [isCheckingHealth, setIsCheckingHealth] = useState(true)
+
+  useEffect(() => {
+    let active = true
+    void getCachedBackendHealth().then((status) => {
+      if (active) {
+        setBackendHealth(status)
+        setIsCheckingHealth(false)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const handleChangeCode = (language: SupportedLanguageId, nextCode: string) => {
     setCodeByLanguage((prev) => ({
@@ -63,19 +96,20 @@ export function App() {
         onSelectSection={setActiveSection}
         isOpen={isMobileMenuOpen}
         onClose={() => setIsMobileMenuOpen(false)}
+        backendHealth={backendHealth}
+        isCheckingHealth={isCheckingHealth}
       />
 
       <div className="main-region">
         <TopBar
           activeSection={activeSection}
+          isMobileMenuOpen={isMobileMenuOpen}
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
+          backendHealth={backendHealth}
+          isCheckingHealth={isCheckingHealth}
         />
 
         <main className="workspace-content">
-          {activeSection === 'dashboard' && (
-            <DashboardView onOpenAnalyzer={handleOpenAnalyzer} />
-          )}
-
           {activeSection === 'analyzer' && (
             <CodeAnalyzerView
               selectedLanguage={selectedLanguage}
@@ -83,19 +117,33 @@ export function App() {
               codeByLanguage={codeByLanguage}
               onChangeCode={handleChangeCode}
               preferences={preferences}
+              backendHealth={backendHealth}
+              onUpdateBackendHealth={setBackendHealth}
             />
           )}
 
-          {activeSection === 'history' && (
-            <HistoryView onOpenAnalyzer={() => handleOpenAnalyzer()} />
-          )}
+          <Suspense
+            fallback={
+              <div className="surface-card" role="status" aria-live="polite">
+                Loading workspace view…
+              </div>
+            }
+          >
+            {activeSection === 'dashboard' && (
+              <DashboardView onOpenAnalyzer={handleOpenAnalyzer} />
+            )}
 
-          {activeSection === 'settings' && (
-            <SettingsView
-              preferences={preferences}
-              onUpdatePreferences={setPreferences}
-            />
-          )}
+            {activeSection === 'history' && (
+              <HistoryView onOpenAnalyzer={() => handleOpenAnalyzer()} />
+            )}
+
+            {activeSection === 'settings' && (
+              <SettingsView
+                preferences={preferences}
+                onUpdatePreferences={setPreferences}
+              />
+            )}
+          </Suspense>
         </main>
       </div>
     </div>

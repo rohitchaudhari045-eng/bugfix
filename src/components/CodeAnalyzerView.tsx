@@ -34,6 +34,8 @@ interface CodeAnalyzerViewProps {
   codeByLanguage: Record<SupportedLanguageId, string>
   onChangeCode: (language: SupportedLanguageId, nextCode: string) => void
   preferences: AnalyzerPreferences
+  backendHealth?: BackendHealthStatus | null
+  onUpdateBackendHealth?: (status: BackendHealthStatus) => void
 }
 
 export function CodeAnalyzerView({
@@ -42,27 +44,38 @@ export function CodeAnalyzerView({
   codeByLanguage,
   onChangeCode,
   preferences,
+  backendHealth: propBackendHealth,
+  onUpdateBackendHealth,
 }: CodeAnalyzerViewProps) {
   const [report, setReport] = useState<AnalysisReport | null>(null)
   const [isStale, setIsStale] = useState(false)
   const [isAiPending, setIsAiPending] = useState(false)
   const [aiNotice, setAiNotice] = useState<string | null>(null)
-  const [backendHealth, setBackendHealth] =
+  const [localBackendHealth, setLocalBackendHealth] =
     useState<BackendHealthStatus | null>(null)
+  const backendHealth =
+    propBackendHealth !== undefined ? propBackendHealth : localBackendHealth
+  const setBackendHealth = (status: BackendHealthStatus) => {
+    setLocalBackendHealth(status)
+    onUpdateBackendHealth?.(status)
+  }
   const scanSequenceRef = useRef(0)
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null)
 
   useEffect(() => {
+    if (propBackendHealth !== undefined) {
+      return
+    }
     let active = true
     void getCachedBackendHealth().then((status) => {
       if (active) {
-        setBackendHealth(status)
+        setLocalBackendHealth(status)
       }
     })
     return () => {
       active = false
     }
-  }, [])
+  }, [propBackendHealth])
 
   const currentLanguage =
     SUPPORTED_LANGUAGES.find((lang) => lang.id === selectedLanguage) ??
@@ -122,7 +135,7 @@ export function CodeAnalyzerView({
     setAiNotice(null)
   }
 
-  const handleAnalyzeClick = () => {
+  const handleAnalyzeClick = async () => {
     const scanId = scanSequenceRef.current + 1
     scanSequenceRef.current = scanId
 
@@ -131,7 +144,7 @@ export function CodeAnalyzerView({
     setIsStale(false)
     setAiNotice(null)
 
-    if (staticReport.status === 'unsupported') {
+    if (staticReport.status === 'unsupported' || staticReport.status === 'error') {
       setIsAiPending(false)
       return
     }
@@ -144,32 +157,47 @@ export function CodeAnalyzerView({
     )
     void saveHistoryRecord(initialRecord).catch(() => {})
 
-    if (!backendHealth?.reachable || !backendHealth.aiConfigured) {
+    let resolvedHealth = backendHealth
+    if (resolvedHealth === null || !resolvedHealth.reachable) {
+      setIsAiPending(true)
+      resolvedHealth = await getCachedBackendHealth()
+      if (scanSequenceRef.current !== scanId) {
+        return
+      }
+      setBackendHealth(resolvedHealth)
+    }
+
+    if (!resolvedHealth.reachable) {
+      setIsAiPending(false)
+      setAiNotice('Backend AI service is unreachable; showing local static results.')
+      return
+    }
+
+    if (!resolvedHealth.aiConfigured) {
       setIsAiPending(false)
       return
     }
 
     setIsAiPending(true)
-    void requestRemoteAnalysis({
+    const outcome = await requestRemoteAnalysis({
       language: selectedLanguage,
       code: currentCode,
       filename: `snippet${currentLanguage.fileExtension}`,
-    }).then((outcome) => {
-      if (scanSequenceRef.current !== scanId) {
-        return
-      }
-      setIsAiPending(false)
-      if (outcome.ok) {
-        const merged = mergeHybridReport(staticReport, outcome.report)
-        setReport(merged)
-        setAiNotice(null)
-        void updateHistoryRecordWithReport(analysisId, merged, 'hybrid').catch(
-          () => {},
-        )
-      } else {
-        setAiNotice(outcome.message)
-      }
     })
+    if (scanSequenceRef.current !== scanId) {
+      return
+    }
+    setIsAiPending(false)
+    if (outcome.ok) {
+      const merged = mergeHybridReport(staticReport, outcome.report)
+      setReport(merged)
+      setAiNotice(null)
+      void updateHistoryRecordWithReport(analysisId, merged, 'hybrid').catch(
+        () => {},
+      )
+    } else {
+      setAiNotice(outcome.message)
+    }
   }
 
   return (

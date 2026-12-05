@@ -1,9 +1,16 @@
 import { Cpu, Menu } from 'lucide-react'
+import {
+  getGlobalEngineStatus,
+  type BackendHealthStatus,
+} from '../services/analyzeClient'
 import type { NavSection } from '../types/codeguard'
 
 interface TopBarProps {
   activeSection: NavSection
+  isMobileMenuOpen: boolean
   onOpenMobileMenu: () => void
+  backendHealth: BackendHealthStatus | null
+  isCheckingHealth: boolean
 }
 
 const SECTION_TITLES: Record<NavSection, { title: string; subtitle: string }> = {
@@ -25,8 +32,21 @@ const SECTION_TITLES: Record<NavSection, { title: string; subtitle: string }> = 
   },
 }
 
-export function TopBar({ activeSection, onOpenMobileMenu }: TopBarProps) {
+export function TopBar({
+  activeSection,
+  isMobileMenuOpen,
+  onOpenMobileMenu,
+  backendHealth,
+  isCheckingHealth,
+}: TopBarProps) {
   const { title, subtitle } = SECTION_TITLES[activeSection]
+  const engine = getGlobalEngineStatus(backendHealth, isCheckingHealth)
+  const badgeClass =
+    engine.tone === 'warning'
+      ? 'badge badge-warning'
+      : engine.tone === 'success'
+        ? 'badge badge-success'
+        : 'badge badge-accent'
 
   return (
     <header className="topbar">
@@ -36,8 +56,10 @@ export function TopBar({ activeSection, onOpenMobileMenu }: TopBarProps) {
           className="icon-btn mobile-menu-btn"
           onClick={onOpenMobileMenu}
           aria-label="Open navigation menu"
+          aria-expanded={isMobileMenuOpen}
+          aria-controls="primary-sidebar"
         >
-          <Menu size={18} />
+          <Menu size={18} aria-hidden="true" />
         </button>
         <div className="topbar-title-group">
           <h1 className="topbar-title">{title}</h1>
@@ -46,9 +68,9 @@ export function TopBar({ activeSection, onOpenMobileMenu }: TopBarProps) {
       </div>
 
       <div className="topbar-right">
-        <span className="badge badge-accent">
-          <Cpu size={13} />
-          <span>Local Static Engine</span>
+        <span className={badgeClass} role="status" aria-live="polite">
+          <Cpu size={13} aria-hidden="true" />
+          <span>{engine.label}</span>
         </span>
       </div>
     </header>

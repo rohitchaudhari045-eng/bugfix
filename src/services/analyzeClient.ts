@@ -152,7 +152,7 @@ function isValidApiAnalyzePayload(value: unknown): value is ApiAnalyzePayload {
   return true
 }
 
-const DEFAULT_HEALTH_TIMEOUT_MS = 2_000
+const DEFAULT_HEALTH_TIMEOUT_MS = 5_000
 const DEFAULT_ANALYZE_TIMEOUT_MS = 21_000
 const HEALTH_CACHE_TTL_MS = 30_000
 
@@ -167,6 +167,52 @@ export interface EngineStatusPresentation {
   aiBadgeLabel: string
   aiBadgeTone: 'accent' | 'success' | 'warning'
   aiDetail: string
+}
+
+export interface GlobalEngineBadge {
+  label: string
+  note: string
+  tone: 'accent' | 'success' | 'warning'
+  isAiActive: boolean
+}
+
+export function getGlobalEngineStatus(
+  health: BackendHealthStatus | null,
+  isLoading: boolean = false,
+): GlobalEngineBadge {
+  if (isLoading || health === null) {
+    return {
+      label: 'Checking Engine…',
+      note: 'Checking backend AI availability…',
+      tone: 'accent',
+      isAiActive: false,
+    }
+  }
+
+  if (health.reachable && health.aiConfigured) {
+    return {
+      label: 'Hybrid AI + Static',
+      note: 'Gemini AI + local static rules active.',
+      tone: 'accent',
+      isAiActive: true,
+    }
+  }
+
+  if (!health.reachable) {
+    return {
+      label: 'Local Static Engine',
+      note: 'Backend unreachable; local static rules active.',
+      tone: 'warning',
+      isAiActive: false,
+    }
+  }
+
+  return {
+    label: 'Local Static Engine',
+    note: 'Rule-based checks active for Python & JavaScript.',
+    tone: 'success',
+    isAiActive: false,
+  }
 }
 
 export function describeBackendHealth(
@@ -245,11 +291,16 @@ export async function getCachedBackendHealth(options?: {
   const promise = checkBackendHealth(
     options?.fetchImpl,
     options?.timeoutMs,
-  ).then((status) => {
-    cachedHealth = { status, fetchedAt: Date.now() }
-    inFlightHealth = null
-    return status
-  })
+  )
+    .then((status) => {
+      cachedHealth = status.reachable
+        ? { status, fetchedAt: Date.now() }
+        : null
+      return status
+    })
+    .finally(() => {
+      inFlightHealth = null
+    })
 
   inFlightHealth = promise
   return promise
@@ -311,6 +362,14 @@ function mapFailureStatus(statusCode: number): RemoteAnalysisOutcome {
       reason: 'rate_limited',
       statusCode,
       message: 'Remote analysis rate limit reached; using local static results.',
+    }
+  }
+  if (statusCode === 502) {
+    return {
+      ok: false,
+      reason: 'invalid_response',
+      statusCode,
+      message: 'AI provider returned an invalid or failed response; using local static results.',
     }
   }
   if (statusCode === 504) {

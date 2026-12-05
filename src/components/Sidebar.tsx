@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import {
   Bug,
   Code2,
@@ -6,6 +7,10 @@ import {
   Settings,
   X,
 } from 'lucide-react'
+import {
+  getGlobalEngineStatus,
+  type BackendHealthStatus,
+} from '../services/analyzeClient'
 import type { NavSection } from '../types/codeguard'
 
 interface SidebarProps {
@@ -13,6 +18,8 @@ interface SidebarProps {
   onSelectSection: (section: NavSection) => void
   isOpen: boolean
   onClose: () => void
+  backendHealth: BackendHealthStatus | null
+  isCheckingHealth: boolean
 }
 
 const NAV_ITEMS: ReadonlyArray<{
@@ -31,11 +38,28 @@ export function Sidebar({
   onSelectSection,
   isOpen,
   onClose,
+  backendHealth,
+  isCheckingHealth,
 }: SidebarProps) {
+  useEffect(() => {
+    if (!isOpen) {
+      return
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isOpen, onClose])
+
   const handleSelect = (section: NavSection) => {
     onSelectSection(section)
     onClose()
   }
+
+  const engine = getGlobalEngineStatus(backendHealth, isCheckingHealth)
 
   return (
     <>
@@ -44,7 +68,11 @@ export function Sidebar({
         onClick={onClose}
         aria-hidden="true"
       />
-      <aside className={`sidebar ${isOpen ? 'is-open' : ''}`} aria-label="Primary">
+      <aside
+        id="primary-sidebar"
+        className={`sidebar ${isOpen ? 'is-open' : ''}`}
+        aria-label="Primary"
+      >
         <div className="sidebar-header">
           <div className="brand">
             <div className="brand-mark" aria-hidden="true">
@@ -61,12 +89,12 @@ export function Sidebar({
             onClick={onClose}
             aria-label="Close navigation menu"
           >
-            <X size={16} />
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
 
         <div className="sidebar-nav-label">Workspace</div>
-        <nav className="sidebar-nav">
+        <nav className="sidebar-nav" aria-label="Workspace views">
           {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
             const isActive = activeSection === id
             return (
@@ -77,7 +105,7 @@ export function Sidebar({
                 onClick={() => handleSelect(id)}
                 aria-current={isActive ? 'page' : undefined}
               >
-                <Icon size={17} className="nav-item-icon" />
+                <Icon size={17} className="nav-item-icon" aria-hidden="true" />
                 <span>{label}</span>
               </button>
             )
@@ -85,14 +113,15 @@ export function Sidebar({
         </nav>
 
         <div className="sidebar-footer">
-          <div className="engine-status-card">
+          <div className="engine-status-card" role="status" aria-live="polite">
             <div className="engine-status-row">
-              <span className="status-dot is-active" aria-hidden="true" />
-              <span>Engine: Local Static</span>
+              <span
+                className={`status-dot ${engine.tone === 'warning' ? '' : 'is-active'}`}
+                aria-hidden="true"
+              />
+              <span>{engine.label}</span>
             </div>
-            <p className="engine-status-note">
-              Rule-based checks active for Python &amp; JavaScript.
-            </p>
+            <p className="engine-status-note">{engine.note}</p>
           </div>
         </div>
       </aside>
