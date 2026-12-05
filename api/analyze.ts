@@ -265,6 +265,40 @@ export function createAnalyzeHandler(deps: AnalyzeHandlerDeps = {}) {
       return
     }
 
+    const errObj =
+      error && typeof error === 'object'
+        ? (error as Record<string, unknown>)
+        : null
+    const nestedErr =
+      errObj?.error && typeof errObj.error === 'object'
+        ? (errObj.error as Record<string, unknown>)
+        : null
+    const status =
+      typeof errObj?.status === 'number'
+        ? errObj.status
+        : typeof errObj?.statusCode === 'number'
+          ? errObj.statusCode
+          : typeof nestedErr?.code === 'number'
+            ? nestedErr.code
+            : null
+    const rawCode = errObj?.code ?? nestedErr?.status
+    const safeCode =
+      typeof rawCode === 'number'
+        ? rawCode
+        : typeof rawCode === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(rawCode)
+          ? rawCode
+          : null
+
+    console.error(
+      JSON.stringify({
+        event: 'ai_provider_error',
+        requestId,
+        errorName: error instanceof Error ? error.name : 'UnknownError',
+        status,
+        code: safeCode,
+      }),
+    )
+
     sendJson(res, 502, {
       error: 'Bad Gateway',
       message: 'AI analysis provider failed to process the request.',
