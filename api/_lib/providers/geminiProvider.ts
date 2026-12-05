@@ -277,7 +277,7 @@ export class GeminiProvider implements AIAnalysisProvider {
 
     const client: GeminiGenerateClient = this.clientFactory
       ? this.clientFactory(apiKey)
-      : new GoogleGenAI({ apiKey }).models
+      : new GoogleGenAI({ apiKey, apiVersion: 'v1beta' }).models
 
     const contents = [
       `Language: ${input.language}`,

@@ -147,6 +147,51 @@ describe('Phase 17B: GeminiProvider structured output, confidence & telemetry', 
       assert.equal(serialized.includes('super-sensitive-code'), false)
     })
   })
+
+  it('initializes default GoogleGenAI client with apiVersion v1beta', async () => {
+    await withDummyKey(async () => {
+      const originalFetch = globalThis.fetch
+      let requestedUrl = ''
+      globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
+        requestedUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [{ text: JSON.stringify({ findings: [] }) }],
+                },
+              },
+            ],
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        )
+      }) as typeof fetch
+
+      try {
+        const provider = new GeminiProvider(undefined, { onTelemetry: () => {} })
+        const findings = await provider.analyze(
+          {
+            requestId: 'req_v1beta',
+            language: 'python',
+            code: 'x = 1',
+            lineCount: 1,
+          },
+          new AbortController().signal,
+        )
+        assert.deepEqual(findings, [])
+        assert.ok(
+          requestedUrl.includes('/v1beta/models/'),
+          `Expected v1beta endpoint, got: ${requestedUrl}`,
+        )
+      } finally {
+        globalThis.fetch = originalFetch
+      }
+    })
+  })
 })
 
 describe('Phase 17B: Error classification, retry & cancellation', () => {
